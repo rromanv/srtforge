@@ -308,24 +308,38 @@ def fit_cues(cues: list[dict[str, Any]], opts: Opts | None = None) -> list[dict[
     return _apply_pacing(out, opts)
 
 
-def resegment(segments: list[dict[str, Any]], opts: Opts | None = None) -> list[dict[str, Any]]:
-    """Rebuild Whisper segments into readable, sentence-aligned cues.
-
-    Requires word-level timestamps (segment['words']). Segments lacking words
-    fall back to char-based splitting of their own text.
-    """
-    opts = opts or Opts()
-    has_words = any(seg.get("words") for seg in segments)
-    if not has_words:
-        return segments
-
-    words = _flatten_words(segments)
-    if not words:
-        return []
+def _resegment_words(words: list[_Word], opts: Opts) -> list[dict[str, Any]]:
     sentences = _split_sentences(words)
     cues = _build_cues(sentences, opts)
     cues = _apply_pacing(cues, opts)
-    # Wrap text into <=max_lines lines.
     for cue in cues:
         cue["text"] = wrap_lines(cue["text"], opts.max_cpl, opts.max_lines)
     return cues
+
+
+def resegment(segments: list[dict[str, Any]], opts: Opts | None = None) -> list[dict[str, Any]]:
+    """Rebuild Whisper segments into readable, sentence-aligned cues.
+
+    Uses word-level timestamps (segment['words']) where available. Segments
+    lacking words fall back to char-based splitting of their own text.
+    """
+    opts = opts or Opts()
+    out: list[dict[str, Any]] = []
+    pending_words: list[_Word] = []
+
+    def flush_words() -> None:
+        if pending_words:
+            out.extend(_resegment_words(pending_words, opts))
+            pending_words.clear()
+
+    for seg in segments:
+        words = _flatten_words([seg])
+        if words:
+            pending_words.extend(words)
+            continue
+
+        flush_words()
+        out.extend(fit_cues([seg], opts))
+
+    flush_words()
+    return out
