@@ -111,6 +111,8 @@ def _parse_numbered(text: str, expected: int) -> dict[int, str] | None:
             continue
         idx = int(m.group(1))
         if 1 <= idx <= expected:
+            if idx in out:
+                return None
             out[idx] = m.group(2).strip()
     if len(out) == expected and all(i in out for i in range(1, expected + 1)):
         return out
