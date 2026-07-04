@@ -157,6 +157,34 @@ class CorrectSegmentsTests(unittest.TestCase):
             "The quick brown fox jumps over the lazy dog.",
         )
 
+    def test_does_not_replace_unrelated_single_word_in_similar_transcript(self):
+        segments = [
+            {
+                "start": 0.0,
+                "end": 2.0,
+                "text": "I like cats today.",
+            }
+        ]
+        reference = "I like dogs today."
+
+        result = correct_segments(segments, reference)
+
+        self.assertEqual(result[0]["text"], "I like cats today.")
+
+    def test_does_not_replace_unrelated_words_in_similar_block(self):
+        segments = [
+            {
+                "start": 0.0,
+                "end": 3.0,
+                "text": "The red car stopped here.",
+            }
+        ]
+        reference = "The blue bus stopped here."
+
+        result = correct_segments(segments, reference)
+
+        self.assertEqual(result[0]["text"], "The red car stopped here.")
+
 
 class InitialPromptTests(unittest.TestCase):
     def test_initial_prompt_from_transcript_returns_short_text_unchanged(self):

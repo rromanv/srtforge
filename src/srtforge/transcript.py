@@ -7,9 +7,11 @@ from pathlib import Path
 
 MIN_GLOBAL_SIMILARITY = 0.30
 MIN_BLOCK_SIMILARITY = 0.60
+MIN_TOKEN_SIMILARITY = 0.72
 MAX_INITIAL_PROMPT_CHARS = 1_000
 
 _TRAILING_PUNCT_RE = re.compile(r"([^\w]+)$")
+_EDGE_PUNCT_RE = re.compile(r"^\W+|\W+$")
 
 
 def read_transcript(path: Path) -> str:
@@ -39,6 +41,22 @@ def _transfer_trailing_punct(whisper_token: str, replacement: str) -> str:
     punct = m.group(1)
     stripped = _TRAILING_PUNCT_RE.sub("", replacement)
     return stripped + punct
+
+
+def _normalize_token(token: str) -> str:
+    return _EDGE_PUNCT_RE.sub("", token.casefold())
+
+
+def _tokens_close(whisper_token: str, reference_token: str) -> bool:
+    whisper = _normalize_token(whisper_token)
+    reference = _normalize_token(reference_token)
+    if not whisper or not reference or whisper == reference:
+        return False
+    max_len = max(len(whisper), len(reference))
+    if abs(len(whisper) - len(reference)) > max(2, max_len // 2):
+        return False
+    similarity = difflib.SequenceMatcher(None, whisper, reference).ratio()
+    return similarity >= MIN_TOKEN_SIMILARITY
 
 
 def initial_prompt_from_transcript(text: str, max_chars: int = MAX_INITIAL_PROMPT_CHARS) -> str:
@@ -98,7 +116,7 @@ def correct_segments(segments: list[dict], reference_text: str) -> list[dict]:
         w_slice = whisper_lower[i1:i2]
         r_slice = ref_lower[j1:j2]
         if len(w_slice) == 1 and len(r_slice) == 1:
-            if w_slice[0] != r_slice[0]:
+            if _tokens_close(whisper_tokens[i1], ref_tokens[j1]):
                 corrected[i1] = _transfer_trailing_punct(
                     whisper_tokens[i1], ref_tokens[j1]
                 )
@@ -109,7 +127,7 @@ def correct_segments(segments: list[dict], reference_text: str) -> list[dict]:
             if block_sm.ratio() >= MIN_BLOCK_SIMILARITY:
                 for k in range(len(w_slice)):
                     if k < len(r_slice):
-                        if w_slice[k] != r_slice[k]:
+                        if _tokens_close(whisper_tokens[i1 + k], ref_tokens[j1 + k]):
                             corrected[i1 + k] = _transfer_trailing_punct(
                                 whisper_tokens[i1 + k], ref_tokens[j1 + k]
                             )
