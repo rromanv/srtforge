@@ -12,7 +12,8 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from typing import Any
+
+from ._types import Cue, Segment
 
 # --- Netflix-style defaults ------------------------------------------------- #
 MAX_CPL = 42          # max characters per line
@@ -71,7 +72,7 @@ class _Sentence:
 # --------------------------------------------------------------------------- #
 # Word flattening & sentence splitting
 # --------------------------------------------------------------------------- #
-def _flatten_words(segments: list[dict[str, Any]]) -> list[_Word]:
+def _flatten_words(segments: list[Segment]) -> list[_Word]:
     words: list[_Word] = []
     for seg in segments:
         for w in seg.get("words") or []:
@@ -197,7 +198,7 @@ def _split_long_sentence(sent: _Sentence, opts: Opts) -> list[_Sentence]:
     return chunks
 
 
-def _build_cues(sentences: list[_Sentence], opts: Opts) -> list[dict[str, Any]]:
+def _build_cues(sentences: list[_Sentence], opts: Opts) -> list[Cue]:
     # 1) Ensure every unit fits within the line limits: split over-long ones.
     units: list[_Sentence] = []
     for s in sentences:
@@ -207,7 +208,7 @@ def _build_cues(sentences: list[_Sentence], opts: Opts) -> list[dict[str, Any]]:
             units.extend(_split_long_sentence(s, opts))
 
     # 2) Mostly one sentence per cue; merge a SHORT trailing unit if both fit.
-    cues: list[dict[str, Any]] = []
+    cues: list[Cue] = []
     i = 0
     while i < len(units):
         cur = units[i]
@@ -234,7 +235,7 @@ def _build_cues(sentences: list[_Sentence], opts: Opts) -> list[dict[str, Any]]:
 # --------------------------------------------------------------------------- #
 # Pacing / timing pass
 # --------------------------------------------------------------------------- #
-def _apply_pacing(cues: list[dict[str, Any]], opts: Opts) -> list[dict[str, Any]]:
+def _apply_pacing(cues: list[Cue], opts: Opts) -> list[Cue]:
     n = len(cues)
     for k, cue in enumerate(cues):
         chars = len(cue["text"].replace("\n", " "))
@@ -267,7 +268,7 @@ def _apply_pacing(cues: list[dict[str, Any]], opts: Opts) -> list[dict[str, Any]
 # --------------------------------------------------------------------------- #
 # Public API
 # --------------------------------------------------------------------------- #
-def fit_cues(cues: list[dict[str, Any]], opts: Opts | None = None) -> list[dict[str, Any]]:
+def fit_cues(cues: list[Segment], opts: Opts | None = None) -> list[Cue]:
     """Fit each cue's text within the line limits, splitting over-capacity cues.
 
     Used for translated text, whose length differs from the source. A cue whose
@@ -275,7 +276,7 @@ def fit_cues(cues: list[dict[str, Any]], opts: Opts | None = None) -> list[dict[
     boundaries, with the original time span apportioned by character count.
     """
     opts = opts or Opts()
-    out: list[dict[str, Any]] = []
+    out: list[Cue] = []
     for c in cues:
         text = " ".join((c.get("text") or "").split())
         if not text:
@@ -308,7 +309,7 @@ def fit_cues(cues: list[dict[str, Any]], opts: Opts | None = None) -> list[dict[
     return _apply_pacing(out, opts)
 
 
-def _resegment_words(words: list[_Word], opts: Opts) -> list[dict[str, Any]]:
+def _resegment_words(words: list[_Word], opts: Opts) -> list[Cue]:
     sentences = _split_sentences(words)
     cues = _build_cues(sentences, opts)
     cues = _apply_pacing(cues, opts)
@@ -317,14 +318,14 @@ def _resegment_words(words: list[_Word], opts: Opts) -> list[dict[str, Any]]:
     return cues
 
 
-def resegment(segments: list[dict[str, Any]], opts: Opts | None = None) -> list[dict[str, Any]]:
+def resegment(segments: list[Segment], opts: Opts | None = None) -> list[Cue]:
     """Rebuild Whisper segments into readable, sentence-aligned cues.
 
     Uses word-level timestamps (segment['words']) where available. Segments
     lacking words fall back to char-based splitting of their own text.
     """
     opts = opts or Opts()
-    out: list[dict[str, Any]] = []
+    out: list[Cue] = []
     pending_words: list[_Word] = []
 
     def flush_words() -> None:

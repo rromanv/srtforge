@@ -5,6 +5,8 @@ import re
 import sys
 from pathlib import Path
 
+from ._types import Segment
+
 MIN_GLOBAL_SIMILARITY = 0.30
 MIN_BLOCK_SIMILARITY = 0.60
 MIN_TOKEN_SIMILARITY = 0.72
@@ -69,7 +71,7 @@ def initial_prompt_from_transcript(text: str, max_chars: int = MAX_INITIAL_PROMP
     return truncated or text[:max_chars].strip()
 
 
-def correct_segments(segments: list[dict], reference_text: str) -> list[dict]:
+def correct_segments(segments: list[Segment], reference_text: str) -> list[Segment]:
     if not reference_text or not reference_text.strip():
         return segments
 
@@ -132,7 +134,7 @@ def correct_segments(segments: list[dict], reference_text: str) -> list[dict]:
                                 whisper_tokens[i1 + k], ref_tokens[j1 + k]
                             )
 
-    new_segments: list[dict] = []
+    new_segments: list[Segment] = []
     for idx, seg in enumerate(segments):
         start_idx, end_idx, source = seg_offsets[idx]
         seg_tokens = corrected[start_idx:end_idx]

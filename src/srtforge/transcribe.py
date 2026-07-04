@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
+
+from ._types import Segment
 
 DEFAULT_MODEL = "mlx-community/whisper-large-v3-turbo"
 
@@ -14,7 +15,7 @@ def transcribe(
     language: str | None = None,
     word_timestamps: bool = False,
     initial_prompt: str | None = None,
-) -> list[dict[str, Any]]:
+) -> list[Segment]:
     """Transcribe audio and return Whisper segments.
 
     Each segment is a dict with at least 'start', 'end', 'text'.

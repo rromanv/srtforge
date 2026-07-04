@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from typing import Any, Iterable
+from typing import Iterable
+
+from ._types import Segment
 
 MIN_CUE_DURATION = 0.001
 
@@ -24,7 +26,7 @@ def _normalize_timing(start: float, end: float, previous_end: float) -> tuple[fl
     return start, end
 
 
-def segments_to_srt(segments: Iterable[dict[str, Any]]) -> str:
+def segments_to_srt(segments: Iterable[Segment]) -> str:
     """Render Whisper segments to an SRT document string."""
     blocks: list[str] = []
     index = 1

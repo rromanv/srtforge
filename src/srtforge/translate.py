@@ -10,7 +10,8 @@ Uses ``mlx_lm`` text models.
 from __future__ import annotations
 
 import re
-from typing import Any
+
+from ._types import Segment
 
 DEFAULT_TRANSLATE_MODEL = "mlx-community/Qwen3.5-9B-OptiQ-4bit"
 
@@ -123,13 +124,13 @@ def _parse_numbered(text: str, expected: int) -> dict[int, str] | None:
 # Public API
 # --------------------------------------------------------------------------- #
 def translate_segments(
-    segments: list[dict[str, Any]],
+    segments: list[Segment],
     target_language: str,
     model: str = DEFAULT_TRANSLATE_MODEL,
     window: int = 40,
     context_cues: int = 6,
     backend: _Backend | None = None,
-) -> list[dict[str, Any]]:
+) -> list[Segment]:
     """Return new segments with text translated into ``target_language``.
 
     Timestamps are preserved. Cue count is preserved (1:1 mapping). Translated
