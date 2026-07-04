@@ -23,6 +23,10 @@ classifiers = [
 ]
 dependencies = [
     "mlx-whisper>=0.4",
+]
+
+[project.optional-dependencies]
+translate = [
     "mlx-lm>=0.20",
 ]
 

@@ -49,6 +49,12 @@ From PyPI:
 pipx install --python python3.11 srtforge
 ```
 
+If you want local LLM translation support, install the translation extra:
+
+```bash
+pipx install --python python3.11 'srtforge[translate]'
+```
+
 `srtforge` currently supports Python 3.10-3.12. If your default Python is newer
 than that, such as Python 3.14, pass a supported interpreter explicitly with
 `--python`.
@@ -59,6 +65,12 @@ From GitHub:
 pipx install --python python3.11 git+https://github.com/rromanv/srtforge.git
 ```
 
+With translation support from GitHub:
+
+```bash
+pipx install --python python3.11 'srtforge[translate] @ git+https://github.com/rromanv/srtforge.git'
+```
+
 For local development:
 
 ```bash
@@ -67,6 +79,7 @@ cd srtforge
 python3.11 -m venv .venv
 source .venv/bin/activate
 pip install -e .
+pip install -e '.[translate]'  # optional, for `srtforge -t ...`
 ```
 
 Or into a virtual environment:
@@ -75,6 +88,7 @@ Or into a virtual environment:
 python3.11 -m venv .venv
 source .venv/bin/activate
 pip install srtforge
+pip install 'srtforge[translate]'  # optional, for `srtforge -t ...`
 ```
 
 ## Troubleshooting
@@ -150,12 +164,17 @@ srtforge video.mp4 -t "Brazilian Portuguese"
 srtforge video.mp4 -t ja --translate-model mlx-community/Qwen3.5-9B-OptiQ-4bit
 ```
 
+Translation requires installing `srtforge[translate]`.
+
 Burn subtitles into a video:
 
 ```bash
 srtforge merge video.mp4 video.srt -o final.mp4
 srtforge merge video.mp4 video.es.srt --crf 16
 ```
+
+Existing outputs are not overwritten by default. Pass `--force` when you intend
+to replace an existing `.srt` or merged video output.
 
 Run:
 
@@ -198,6 +217,7 @@ src/srtforge/
   segment.py     # sentence-aware re-cueing, wrapping, pacing
   translate.py   # context-aware local-LLM translation
   transcript.py  # reference transcript reading + correction
+  _types.py      # shared typed subtitle data shapes
   merge.py       # burn subtitles into video with ffmpeg/libass
   srt.py         # SRT rendering
   cli.py         # argparse CLI
@@ -207,6 +227,7 @@ tests/
   test_segment.py
   test_srt.py
   test_transcript.py
+  test_translate.py
 ```
 
 ## Development
