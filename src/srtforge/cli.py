@@ -17,6 +17,10 @@ from .transcript import correct_segments, initial_prompt_from_transcript, read_t
 from .translate import DEFAULT_TRANSLATE_MODEL, TranslationError, translate_segments
 
 
+class CliError(RuntimeError):
+    """Raised for invalid CLI arguments that argparse cannot express alone."""
+
+
 def _log(msg: str) -> None:
     print(msg, file=sys.stderr, flush=True)
 
@@ -49,6 +53,29 @@ def _translated_path(output: Path, language: str) -> Path:
     return output.with_suffix(f".{tag}{output.suffix}")
 
 
+def _same_path(a: Path, b: Path) -> bool:
+    return a.resolve(strict=False) == b.resolve(strict=False)
+
+
+def _ensure_srt_output(path: Path) -> None:
+    if path.suffix.lower() != ".srt":
+        raise CliError(f"Subtitle output must end in .srt: {path}")
+
+
+def _ensure_can_write_output(
+    output: Path,
+    *,
+    force: bool,
+    protected: list[Path],
+    kind: str,
+) -> None:
+    for path in protected:
+        if _same_path(output, path):
+            raise CliError(f"Refusing to overwrite input {kind}: {output}")
+    if output.exists() and not force:
+        raise CliError(f"Output already exists: {output}. Pass --force to overwrite.")
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="srtforge",
@@ -60,6 +87,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "-o", "--output", type=Path, default=None,
         help="Output .srt path (default: alongside the video).",
+    )
+    p.add_argument(
+        "--force", action="store_true",
+        help="Overwrite existing output files.",
     )
     p.add_argument(
         "-m", "--model", default=DEFAULT_MODEL,
@@ -122,6 +153,23 @@ def _gen_main(argv: list[str] | None = None) -> int:
     need_words = args.word_timestamps or args.resegment
     wav_path = None
     try:
+        _ensure_srt_output(output)
+        _ensure_can_write_output(
+            output,
+            force=args.force,
+            protected=[args.video],
+            kind="video",
+        )
+        if translating:
+            t_out = _translated_path(output, args.translate)
+            _ensure_srt_output(t_out)
+            _ensure_can_write_output(
+                t_out,
+                force=args.force,
+                protected=[args.video, output],
+                kind="video or subtitle output",
+            )
+
         transcript_text = read_transcript(args.transcript) if args.transcript else ""
         _log(f"[1/{total}] Extracting audio from {args.video} ...")
         wav_path = extract_audio(args.video)
@@ -172,7 +220,7 @@ def _gen_main(argv: list[str] | None = None) -> int:
         _log("Done.")
         return 0
 
-    except (FFmpegError, FileNotFoundError, TranslationError) as e:
+    except (CliError, FFmpegError, FileNotFoundError, TranslationError) as e:
         _log(f"Error: {e}")
         return 1
     except KeyboardInterrupt:
@@ -202,6 +250,10 @@ def build_merge_parser() -> argparse.ArgumentParser:
         "--preset", default="slow",
         help="x264 speed/efficiency preset (default: slow).",
     )
+    p.add_argument(
+        "--force", action="store_true",
+        help="Overwrite the output video if it already exists.",
+    )
     return p
 
 
@@ -209,6 +261,12 @@ def _merge_main(argv: list[str]) -> int:
     args = build_merge_parser().parse_args(argv)
     output = args.output or args.video.with_suffix(f".subbed{args.video.suffix}")
     try:
+        _ensure_can_write_output(
+            output,
+            force=args.force,
+            protected=[args.video, args.subtitles],
+            kind="video or subtitle file",
+        )
         _log(f"Burning {args.subtitles} into {args.video} (crf={args.crf}, preset={args.preset}) ...")
         burn_subtitles(
             args.video,
@@ -219,7 +277,7 @@ def _merge_main(argv: list[str]) -> int:
         )
         _log(f"Done. Wrote {output}")
         return 0
-    except (FFmpegError, FileNotFoundError) as e:
+    except (CliError, FFmpegError, FileNotFoundError) as e:
         _log(f"Error: {e}")
         return 1
     except KeyboardInterrupt:
