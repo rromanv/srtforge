@@ -85,11 +85,11 @@ def burn_subtitles(
     re-encoded with libx264 at the given CRF/preset (CRF 18 ~ visually lossless).
     Returns the output path.
     """
-    ffmpeg = _resolve_ffmpeg_with_subtitles()
     if not video.exists():
         raise FileNotFoundError(f"Video not found: {video}")
     if not srt.exists():
         raise FileNotFoundError(f"Subtitle file not found: {srt}")
+    ffmpeg = _resolve_ffmpeg_with_subtitles()
 
     vf = f"subtitles=filename={_escape_sub_path(srt)}"
 
