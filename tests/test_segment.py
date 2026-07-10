@@ -28,6 +28,80 @@ class SegmentTests(unittest.TestCase):
         self.assertEqual([cue["text"] for cue in cues], ["Hello world.", "Goodbye now."])
         self.assertLessEqual(cues[0]["end"], cues[1]["start"])
 
+    def test_resegment_splits_a_sentence_at_a_substantial_speech_gap(self):
+        segments = [
+            {
+                "start": 0.0,
+                "end": 0.3,
+                "text": "Hello",
+                "words": [
+                    {"word": "Hello", "start": 0.0, "end": 0.3},
+                ],
+            },
+            {
+                "start": 20.0,
+                "end": 20.4,
+                "text": "again.",
+                "words": [
+                    {"word": "again.", "start": 20.0, "end": 20.4},
+                ],
+            },
+        ]
+
+        cues = resegment(segments, Opts(max_cpl=20, max_lines=1))
+
+        self.assertEqual([cue["text"] for cue in cues], ["Hello", "again."])
+        self.assertEqual([cue["start"] for cue in cues], [0.0, 20.0])
+        self.assertLess(cues[0]["end"], 1.0)
+
+    def test_resegment_keeps_a_sentence_below_the_speech_gap_threshold(self):
+        segments = [
+            {
+                "start": 0.0,
+                "end": 0.2,
+                "text": "Hello",
+                "words": [
+                    {"word": "Hello", "start": 0.0, "end": 0.2},
+                ],
+            },
+            {
+                "start": 1.199,
+                "end": 1.5,
+                "text": "again.",
+                "words": [
+                    {"word": "again.", "start": 1.199, "end": 1.5},
+                ],
+            },
+        ]
+
+        cues = resegment(segments, Opts(max_cpl=20, max_lines=1))
+
+        self.assertEqual([cue["text"] for cue in cues], ["Hello again."])
+
+    def test_resegment_splits_a_sentence_at_the_speech_gap_threshold(self):
+        segments = [
+            {
+                "start": 0.0,
+                "end": 0.2,
+                "text": "Hello",
+                "words": [
+                    {"word": "Hello", "start": 0.0, "end": 0.2},
+                ],
+            },
+            {
+                "start": 1.2,
+                "end": 1.5,
+                "text": "again.",
+                "words": [
+                    {"word": "again.", "start": 1.2, "end": 1.5},
+                ],
+            },
+        ]
+
+        cues = resegment(segments, Opts(max_cpl=20, max_lines=1))
+
+        self.assertEqual([cue["text"] for cue in cues], ["Hello", "again."])
+
     def test_resegment_preserves_text_segments_without_word_timestamps(self):
         segments = [
             {"start": 0.0, "end": 2.0, "text": "This cue has no word timestamps."},

@@ -22,6 +22,7 @@ READING_CPS = 17.0    # characters per second a viewer can comfortably read
 MIN_DURATION = 0.8    # seconds
 MAX_DURATION = 7.0    # seconds
 MIN_GAP = 0.084       # ~2 frames @ 24fps, gap between consecutive cues
+SUBSTANTIAL_SPEECH_GAP = 1.0  # seconds; starts a new cue during planning
 
 # Sentence-final punctuation (incl. Spanish/CJK variants).
 _SENT_END = tuple(".!?…。！？")
@@ -55,6 +56,7 @@ class _Word:
 @dataclass
 class _Sentence:
     words: list[_Word] = field(default_factory=list)
+    force_break_after: bool = False
 
     @property
     def text(self) -> str:
@@ -105,6 +107,20 @@ def _split_sentences(words: list[_Word]) -> list[_Sentence]:
     if current.words:
         sentences.append(current)
     return sentences
+
+
+def _split_speech_gaps(words: list[_Word]) -> list[list[_Word]]:
+    """Split timestamped words at substantial gaps in speech."""
+    groups: list[list[_Word]] = []
+    current: list[_Word] = []
+    for word in words:
+        if current and word.start - current[-1].end >= SUBSTANTIAL_SPEECH_GAP:
+            groups.append(current)
+            current = []
+        current.append(word)
+    if current:
+        groups.append(current)
+    return groups
 
 
 # --------------------------------------------------------------------------- #
@@ -195,6 +211,8 @@ def _split_long_sentence(sent: _Sentence, opts: Opts) -> list[_Sentence]:
             last_clause_break = len(cur.words) - 1
     if cur.words:
         chunks.append(cur)
+    if chunks:
+        chunks[-1].force_break_after = sent.force_break_after
     return chunks
 
 
@@ -215,6 +233,8 @@ def _build_cues(sentences: list[_Sentence], opts: Opts) -> list[Cue]:
         merged_words = list(cur.words)
         j = i + 1
         while j < len(units):
+            if units[j - 1].force_break_after:
+                break
             nxt = units[j]
             combined = _Sentence(merged_words + nxt.words).text
             combined_dur = nxt.end - merged_words[0].start
@@ -310,7 +330,13 @@ def fit_cues(cues: list[Segment], opts: Opts | None = None) -> list[Cue]:
 
 
 def _resegment_words(words: list[_Word], opts: Opts) -> list[Cue]:
-    sentences = _split_sentences(words)
+    sentences: list[_Sentence] = []
+    groups = _split_speech_gaps(words)
+    for i, group in enumerate(groups):
+        group_sentences = _split_sentences(group)
+        if group_sentences and i + 1 < len(groups):
+            group_sentences[-1].force_break_after = True
+        sentences.extend(group_sentences)
     cues = _build_cues(sentences, opts)
     cues = _apply_pacing(cues, opts)
     for cue in cues:
