@@ -194,8 +194,9 @@ so they are easier to read:
 - cues are paced around 17 characters per second
 - cues are adjusted to avoid overlap
 
-Translated subtitles are re-fitted after translation because translated text can
-be longer or shorter than the source.
+Translated subtitles receive Cue Fit after normal Cue Planning because translated
+text can be longer or shorter than the source. With `--no-resegment`, translated
+subtitles retain the raw Whisper Cue shape.
 
 ## ffmpeg Notes
 

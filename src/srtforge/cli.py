@@ -10,11 +10,12 @@ from pathlib import Path
 from . import __version__
 from .audio import FFmpegError, extract_audio
 from .merge import burn_subtitles
-from .segment import Opts, fit_cues, resegment
+from .segment import Opts, resegment
 from .srt import segments_to_srt
 from .transcribe import DEFAULT_MODEL, transcribe
 from .transcript import correct_segments, initial_prompt_from_transcript, read_transcript
-from .translate import DEFAULT_TRANSLATE_MODEL, TranslationError, translate_segments
+from .translate import DEFAULT_TRANSLATE_MODEL, TranslationError
+from .translation_completion import TranslationSkipped, complete_translation
 
 
 class CliError(RuntimeError):
@@ -39,6 +40,17 @@ def _positive_float(value: str) -> float:
     return parsed
 
 
+def _translation_tag(language: str) -> str:
+    return re.sub(r"[^\w.-]+", "-", language.strip().lower()).strip(".-_")
+
+
+def _translation_language(value: str) -> str:
+    tag = _translation_tag(value)
+    if not tag:
+        raise argparse.ArgumentTypeError("translation language must not be blank")
+    return value
+
+
 def _crf(value: str) -> int:
     parsed = int(value)
     if not 0 <= parsed <= 51:
@@ -48,8 +60,9 @@ def _crf(value: str) -> int:
 
 def _translated_path(output: Path, language: str) -> Path:
     """Insert a language tag before the suffix: video.srt -> video.<lang>.srt."""
-    tag = re.sub(r"[^\w.-]+", "-", language.strip().lower()).strip(".-_")
-    tag = tag or "translated"
+    tag = _translation_tag(language)
+    if not tag:
+        raise CliError("Translation language must not be blank.")
     return output.with_suffix(f".{tag}{output.suffix}")
 
 
@@ -126,7 +139,7 @@ def build_parser() -> argparse.ArgumentParser:
         help=f"Reading speed in characters/second (default: {Opts.reading_cps}).",
     )
     p.add_argument(
-        "-t", "--translate", default=None, metavar="LANG",
+        "-t", "--translate", type=_translation_language, default=None, metavar="LANG",
         help="Also translate subtitles into LANG (e.g. es, Spanish, Japanese) "
              "using a local MLX LLM. Writes a second .<lang>.srt file.",
     )
@@ -152,6 +165,7 @@ def _gen_main(argv: list[str] | None = None) -> int:
     # Sentence-aware re-cueing needs word-level timestamps.
     need_words = args.word_timestamps or args.resegment
     wav_path = None
+    translation_output: Path | None = None
     try:
         _ensure_srt_output(output)
         _ensure_can_write_output(
@@ -161,10 +175,10 @@ def _gen_main(argv: list[str] | None = None) -> int:
             kind="video",
         )
         if translating:
-            t_out = _translated_path(output, args.translate)
-            _ensure_srt_output(t_out)
+            translation_output = _translated_path(output, args.translate)
+            _ensure_srt_output(translation_output)
             _ensure_can_write_output(
-                t_out,
+                translation_output,
                 force=args.force,
                 protected=[args.video, output],
                 kind="video or subtitle output",
@@ -197,25 +211,24 @@ def _gen_main(argv: list[str] | None = None) -> int:
         else:
             _log(f"  {srt_text.count('-->')} subtitle entries written.")
 
-        if translating:
-            if not srt_text:
-                _log("Skipping translation: no speech to translate.")
-            else:
-                t_out = _translated_path(output, args.translate)
+        if translation_output is not None:
+            if srt_text:
                 _log(
                     f"[4/{total}] Translating to {args.translate} with "
                     f"{args.translate_model} (downloads model on first run) ..."
                 )
-                t_segments = translate_segments(
-                    segments,
-                    target_language=args.translate,
-                    model=args.translate_model,
-                )
-                if args.resegment:
-                    # Translated text length differs; fit/split to line limits.
-                    t_segments = fit_cues(t_segments, opts)
-                t_out.write_text(segments_to_srt(t_segments), encoding="utf-8")
-                _log(f"  Translated subtitles written to {t_out}")
+            completion = complete_translation(
+                segments,
+                target_language=args.translate,
+                model=args.translate_model,
+                output=translation_output,
+                apply_cue_fit=args.resegment,
+                opts=opts,
+            )
+            if isinstance(completion, TranslationSkipped):
+                _log("Skipping translation: no speech to translate.")
+            else:
+                _log(f"  Translated subtitles written to {completion.output}")
 
         _log("Done.")
         return 0

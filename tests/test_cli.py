@@ -1,10 +1,14 @@
+import io
 import tempfile
 import unittest
+from contextlib import redirect_stderr
 from pathlib import Path
 from unittest.mock import patch
 
-from srtforge.cli import _gen_main, _merge_main, _translated_path, build_parser
+from srtforge.cli import CliError, _gen_main, _merge_main, _translated_path, build_parser
 from srtforge.transcript import MAX_INITIAL_PROMPT_CHARS
+from srtforge.translate import TranslationError
+from srtforge.translation_completion import TranslationSkipped, TranslationWritten
 
 
 class CliTests(unittest.TestCase):
@@ -18,11 +22,13 @@ class CliTests(unittest.TestCase):
             Path("video.portuguese-brazil.srt"),
         )
 
-    def test_translated_path_has_empty_fallback(self):
-        self.assertEqual(
-            _translated_path(Path("video.srt"), "  "),
-            Path("video.translated.srt"),
-        )
+    def test_translated_path_rejects_empty_language(self):
+        with self.assertRaises(CliError):
+            _translated_path(Path("video.srt"), "  ")
+
+    def test_translation_flag_rejects_blank_language(self):
+        with self.assertRaises(SystemExit):
+            build_parser().parse_args(["video.mp4", "--translate", "  "])
 
     def test_transcript_flag_parsed_as_path(self):
         args = build_parser().parse_args(["video.mp4", "--transcript", "script.txt"])
@@ -136,6 +142,137 @@ class CliTests(unittest.TestCase):
 
         self.assertEqual(status, 1)
         extract_audio.assert_not_called()
+
+    def test_generation_delegates_translation_completion(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            video = root / "video.mp4"
+            wav = root / "audio.wav"
+            output = root / "captions.srt"
+            translated = root / "captions.spanish.srt"
+            video.write_text("not real media", encoding="utf-8")
+            wav.write_text("not real audio", encoding="utf-8")
+
+            with (
+                patch("srtforge.cli.extract_audio", return_value=wav),
+                patch(
+                    "srtforge.cli.transcribe",
+                    return_value=[{"start": 0.0, "end": 1.0, "text": "hello"}],
+                ),
+                patch(
+                    "srtforge.cli.complete_translation",
+                    return_value=TranslationWritten(translated),
+                ) as complete,
+                redirect_stderr(io.StringIO()),
+            ):
+                status = _gen_main(
+                    [
+                        str(video),
+                        "-o", str(output),
+                        "--translate", "Spanish",
+                        "--translate-model", "test-model",
+                    ]
+                )
+
+        self.assertEqual(status, 0)
+        kwargs = complete.call_args.kwargs
+        self.assertEqual(kwargs["target_language"], "Spanish")
+        self.assertEqual(kwargs["model"], "test-model")
+        self.assertEqual(kwargs["output"], translated)
+        self.assertTrue(kwargs["apply_cue_fit"])
+
+    def test_generation_disables_translated_cue_fit_without_resegment(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            video = root / "video.mp4"
+            wav = root / "audio.wav"
+            output = root / "captions.srt"
+            translated = root / "captions.spanish.srt"
+            video.write_text("not real media", encoding="utf-8")
+            wav.write_text("not real audio", encoding="utf-8")
+
+            with (
+                patch("srtforge.cli.extract_audio", return_value=wav),
+                patch(
+                    "srtforge.cli.transcribe",
+                    return_value=[{"start": 0.0, "end": 1.0, "text": "hello"}],
+                ),
+                patch(
+                    "srtforge.cli.complete_translation",
+                    return_value=TranslationWritten(translated),
+                ) as complete,
+                redirect_stderr(io.StringIO()),
+            ):
+                status = _gen_main(
+                    [
+                        str(video),
+                        "-o", str(output),
+                        "--translate", "Spanish",
+                        "--no-resegment",
+                    ]
+                )
+
+        self.assertEqual(status, 0)
+        self.assertFalse(complete.call_args.kwargs["apply_cue_fit"])
+
+    def test_generation_keeps_source_srt_when_translation_completion_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            video = root / "video.mp4"
+            wav = root / "audio.wav"
+            output = root / "captions.srt"
+            translated = root / "captions.spanish.srt"
+            video.write_text("not real media", encoding="utf-8")
+            wav.write_text("not real audio", encoding="utf-8")
+
+            with (
+                patch("srtforge.cli.extract_audio", return_value=wav),
+                patch(
+                    "srtforge.cli.transcribe",
+                    return_value=[{"start": 0.0, "end": 1.0, "text": "hello"}],
+                ),
+                patch(
+                    "srtforge.cli.complete_translation",
+                    side_effect=TranslationError("model generation failed"),
+                ),
+                redirect_stderr(io.StringIO()),
+            ):
+                status = _gen_main(
+                    [str(video), "-o", str(output), "--translate", "Spanish"]
+                )
+
+            self.assertEqual(status, 1)
+            self.assertIn("hello", output.read_text(encoding="utf-8"))
+            self.assertFalse(translated.exists())
+
+    def test_generation_preserves_skip_presentation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            video = root / "video.mp4"
+            wav = root / "audio.wav"
+            output = root / "captions.srt"
+            video.write_text("not real media", encoding="utf-8")
+            wav.write_text("not real audio", encoding="utf-8")
+
+            with (
+                patch("srtforge.cli.extract_audio", return_value=wav),
+                patch(
+                    "srtforge.cli.transcribe",
+                    return_value=[{"start": 0.0, "end": 1.0, "text": "  "}],
+                ),
+                patch(
+                    "srtforge.cli.complete_translation",
+                    return_value=TranslationSkipped(),
+                ),
+                redirect_stderr(io.StringIO()) as stderr,
+            ):
+                status = _gen_main(
+                    [str(video), "-o", str(output), "--translate", "Spanish"]
+                )
+
+            self.assertEqual(status, 0)
+            self.assertIn("Skipping translation: no speech to translate.", stderr.getvalue())
+            self.assertNotIn("[4/4] Translating", stderr.getvalue())
 
     def test_merge_refuses_existing_output_without_force(self):
         with tempfile.TemporaryDirectory() as tmp:

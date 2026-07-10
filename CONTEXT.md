@@ -20,6 +20,14 @@ _Avoid_: Re-cueing pass, segmentation pipeline
 The readability constraint that a Cue occupies no more than its allowed lines and characters, except for one unbreakable word.
 _Avoid_: Line wrapping, format pass
 
+**Skipped Translation**:
+The completion of a requested translation when no translatable Cues exist. A Skipped Translation produces no translated subtitle file.
+_Avoid_: Empty translation, successful empty output
+
+**Translation Completion**:
+The outcome of a requested translation of completed Cues. It publishes a translated subtitle file, is a Skipped Translation, or fails.
+_Avoid_: Translation result, translation success
+
 **Speech Gap**:
 A silent interval between timestamped words. A substantial Speech Gap lasts at least one second and starts a new Cue during Cue Planning.
 _Avoid_: Pause, blank segment
