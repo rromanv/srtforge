@@ -175,6 +175,8 @@ srtforge merge video.mp4 video.es.srt --crf 16
 
 Existing outputs are not overwritten by default. Pass `--force` when you intend
 to replace an existing `.srt` or merged video output.
+Subtitle files are published atomically, so a failed write preserves any
+existing destination instead of leaving a partial file.
 
 Run:
 
