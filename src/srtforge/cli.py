@@ -11,7 +11,7 @@ from . import __version__
 from .audio import FFmpegError, extract_audio
 from .merge import burn_subtitles
 from .segment import Opts, resegment
-from .srt import segments_to_srt
+from .srt import SubtitlePublicationError, publish_srt
 from .transcribe import DEFAULT_MODEL, transcribe
 from .transcript import correct_segments, initial_prompt_from_transcript, read_transcript
 from .translate import DEFAULT_TRANSLATE_MODEL, TranslationError
@@ -202,27 +202,29 @@ def _gen_main(argv: list[str] | None = None) -> int:
 
         if args.resegment:
             segments = resegment(segments, opts)
+        cues = segments
 
         _log(f"[3/{total}] Writing {output} ...")
-        srt_text = segments_to_srt(segments)
-        output.write_text(srt_text, encoding="utf-8")
-        if not srt_text:
+        has_cues = any((cue.get("text") or "").strip() for cue in cues)
+        publish_srt(cues, output, replace_existing=args.force)
+        if not has_cues:
             _log("Warning: no speech detected; wrote an empty SRT file.")
         else:
-            _log(f"  {srt_text.count('-->')} subtitle entries written.")
+            _log("  Subtitle file written.")
 
         if translation_output is not None:
-            if srt_text:
+            if has_cues:
                 _log(
                     f"[4/{total}] Translating to {args.translate} with "
                     f"{args.translate_model} (downloads model on first run) ..."
                 )
             completion = complete_translation(
-                segments,
+                cues,
                 target_language=args.translate,
                 model=args.translate_model,
                 output=translation_output,
                 apply_cue_fit=args.resegment,
+                replace_existing=args.force,
                 opts=opts,
             )
             if isinstance(completion, TranslationSkipped):
@@ -233,7 +235,13 @@ def _gen_main(argv: list[str] | None = None) -> int:
         _log("Done.")
         return 0
 
-    except (CliError, FFmpegError, FileNotFoundError, TranslationError) as e:
+    except (
+        CliError,
+        FFmpegError,
+        FileNotFoundError,
+        SubtitlePublicationError,
+        TranslationError,
+    ) as e:
         _log(f"Error: {e}")
         return 1
     except KeyboardInterrupt:

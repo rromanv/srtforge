@@ -28,6 +28,10 @@ _Avoid_: Empty translation, successful empty output
 The outcome of a requested translation of completed Cues. It publishes a translated subtitle file, is a Skipped Translation, or fails.
 _Avoid_: Translation result, translation success
 
+**Subtitle Publication**:
+The completion of placing one whole SRT document at its destination. A failed Subtitle Publication preserves any existing destination; source Cues may publish an empty document, while a Skipped Translation publishes nothing.
+_Avoid_: File write, save
+
 **Speech Gap**:
 A silent interval between timestamped words. A substantial Speech Gap lasts at least one second and starts a new Cue during Cue Planning.
 _Avoid_: Pause, blank segment

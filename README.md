@@ -220,7 +220,7 @@ src/srtforge/
   transcript.py  # reference transcript reading + correction
   _types.py      # shared typed subtitle data shapes
   merge.py       # burn subtitles into video with ffmpeg/libass
-  srt.py         # SRT rendering
+  srt.py         # SRT rendering and safe publication
   cli.py         # argparse CLI
 tests/
   test_cli.py

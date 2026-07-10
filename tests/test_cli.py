@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from srtforge.cli import CliError, _gen_main, _merge_main, _translated_path, build_parser
+from srtforge.srt import SubtitlePublicationError
 from srtforge.transcript import MAX_INITIAL_PROMPT_CHARS
 from srtforge.translate import TranslationError
 from srtforge.translation_completion import TranslationSkipped, TranslationWritten
@@ -171,6 +172,7 @@ class CliTests(unittest.TestCase):
                         "-o", str(output),
                         "--translate", "Spanish",
                         "--translate-model", "test-model",
+                        "--force",
                     ]
                 )
 
@@ -180,6 +182,33 @@ class CliTests(unittest.TestCase):
         self.assertEqual(kwargs["model"], "test-model")
         self.assertEqual(kwargs["output"], translated)
         self.assertTrue(kwargs["apply_cue_fit"])
+        self.assertTrue(kwargs["replace_existing"])
+
+    def test_generation_reports_source_publication_failure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            video = root / "video.mp4"
+            wav = root / "audio.wav"
+            output = root / "captions.srt"
+            video.write_text("not real media", encoding="utf-8")
+            wav.write_text("not real audio", encoding="utf-8")
+
+            with (
+                patch("srtforge.cli.extract_audio", return_value=wav),
+                patch(
+                    "srtforge.cli.transcribe",
+                    return_value=[{"start": 0.0, "end": 1.0, "text": "hello"}],
+                ),
+                patch(
+                    "srtforge.cli.publish_srt",
+                    side_effect=SubtitlePublicationError("disk failed"),
+                ),
+                redirect_stderr(io.StringIO()) as stderr,
+            ):
+                status = _gen_main([str(video), "-o", str(output)])
+
+            self.assertEqual(status, 1)
+            self.assertIn("disk failed", stderr.getvalue())
 
     def test_generation_disables_translated_cue_fit_without_resegment(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -214,6 +243,7 @@ class CliTests(unittest.TestCase):
 
         self.assertEqual(status, 0)
         self.assertFalse(complete.call_args.kwargs["apply_cue_fit"])
+        self.assertFalse(complete.call_args.kwargs["replace_existing"])
 
     def test_generation_keeps_source_srt_when_translation_completion_fails(self):
         with tempfile.TemporaryDirectory() as tmp:

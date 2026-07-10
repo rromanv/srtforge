@@ -4,6 +4,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from srtforge.segment import Opts
+from srtforge.srt import SubtitlePublicationError
 from srtforge.translate import TranslationError
 from srtforge.translation_completion import (
     TranslationSkipped,
@@ -128,7 +129,7 @@ class TranslationCompletionTests(unittest.TestCase):
 
             self.assertEqual(output.read_text(encoding="utf-8").count("-->"), 2)
 
-    def test_preserves_existing_target_when_atomic_publication_fails(self):
+    def test_propagates_publication_failure_without_replacing_existing_target(self):
         def translate(segments, *, target_language, model):
             return [{**segment, "text": "Hola"} for segment in segments]
 
@@ -138,12 +139,13 @@ class TranslationCompletionTests(unittest.TestCase):
 
             with (
                 patch("pathlib.Path.replace", side_effect=OSError("disk failed")),
-                self.assertRaisesRegex(TranslationError, "Failed to publish"),
+                self.assertRaisesRegex(SubtitlePublicationError, "disk failed"),
             ):
                 complete_translation(
                     [{"start": 0.0, "end": 1.0, "text": "Hello"}],
                     target_language="Spanish",
                     output=output,
+                    replace_existing=True,
                     translate=translate,
                 )
 
