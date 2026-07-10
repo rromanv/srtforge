@@ -10,6 +10,7 @@ module rebuilds cues from word-level timestamps so that:
 
 from __future__ import annotations
 
+from collections import deque
 import re
 from dataclasses import dataclass, field
 
@@ -187,31 +188,49 @@ def wrap_lines(text: str, max_cpl: int = MAX_CPL, max_lines: int = MAX_LINES) ->
 # --------------------------------------------------------------------------- #
 # Cue construction
 # --------------------------------------------------------------------------- #
+def _split_words_to_fit(words: list[str], opts: Opts) -> list[list[str]]:
+    """Plan Cue Fit chunks, preferring clause punctuation when possible."""
+    chunks: list[list[str]] = []
+    pending = deque(words)
+    current: list[str] = []
+    last_clause_break = -1
+
+    while pending:
+        word = pending.popleft()
+        prospective = current + [word]
+        if current and not _fits(" ".join(prospective), opts):
+            if 0 <= last_clause_break < len(current) - 1:
+                chunks.append(current[: last_clause_break + 1])
+                tail = current[last_clause_break + 1 :]
+            else:
+                chunks.append(current)
+                tail = []
+            current = []
+            last_clause_break = -1
+            pending.extendleft(reversed(tail + [word]))
+            continue
+
+        current.append(word)
+        if word.endswith(_CLAUSE_PUNCT):
+            last_clause_break = len(current) - 1
+
+    if current:
+        chunks.append(current)
+    return chunks
+
+
 def _split_long_sentence(sent: _Sentence, opts: Opts) -> list[_Sentence]:
     """Split a sentence that exceeds one block into word-aligned chunks,
     preferring clause-punctuation break points near the limit."""
     chunks: list[_Sentence] = []
-    cur = _Sentence()
-    last_clause_break = -1  # index within cur.words after a clause punct
-    for w in sent.words:
-        prospective = _Sentence(cur.words + [w])
-        if cur.words and not _fits(prospective.text, opts):
-            # Prefer to break at the last clause punctuation if we have one.
-            if 0 <= last_clause_break < len(cur.words) - 1:
-                head = _Sentence(cur.words[: last_clause_break + 1])
-                tail_words = cur.words[last_clause_break + 1 :]
-                chunks.append(head)
-                cur = _Sentence(list(tail_words))
-            else:
-                chunks.append(cur)
-                cur = _Sentence()
-            last_clause_break = -1
-        cur.words.append(w)
-        if w.text.endswith(_CLAUSE_PUNCT):
-            last_clause_break = len(cur.words) - 1
-    if cur.words:
-        chunks.append(cur)
+    offset = 0
+    for text_chunk in _split_words_to_fit([word.text for word in sent.words], opts):
+        next_offset = offset + len(text_chunk)
+        chunks.append(_Sentence(sent.words[offset:next_offset]))
+        offset = next_offset
     if chunks:
+        for chunk in chunks[:-1]:
+            chunk.force_break_after = True
         chunks[-1].force_break_after = sent.force_break_after
     return chunks
 
@@ -292,8 +311,9 @@ def fit_cues(cues: list[Segment], opts: Opts | None = None) -> list[Cue]:
     """Fit each cue's text within the line limits, splitting over-capacity cues.
 
     Used for translated text, whose length differs from the source. A cue whose
-    text does not fit within the line limits is split into multiple cues at word
-    boundaries, with the original time span apportioned by character count.
+    text does not fit within the line limits is split at clause punctuation
+    where possible, otherwise word boundaries, with time apportioned by
+    character count.
     """
     opts = opts or Opts()
     out: list[Cue] = []
@@ -302,22 +322,7 @@ def fit_cues(cues: list[Segment], opts: Opts | None = None) -> list[Cue]:
         if not text:
             continue
         start, end = float(c["start"]), float(c["end"])
-        if _fits(text, opts):
-            out.append({"start": start, "end": end,
-                        "text": wrap_lines(text, opts.max_cpl, opts.max_lines)})
-            continue
-        # Split into chunks that each fit the line limits, at word boundaries.
-        chunks: list[str] = []
-        cur = ""
-        for w in text.split(" "):
-            cand = (cur + " " + w).strip()
-            if cur and not _fits(cand, opts):
-                chunks.append(cur)
-                cur = w
-            else:
-                cur = cand
-        if cur:
-            chunks.append(cur)
+        chunks = [" ".join(chunk) for chunk in _split_words_to_fit(text.split(), opts)]
         span = max(end - start, 0.001)
         total = sum(len(ch) for ch in chunks) or 1
         t = start

@@ -1,6 +1,6 @@
 import unittest
 
-from srtforge.segment import Opts, resegment, wrap_lines
+from srtforge.segment import Opts, fit_cues, resegment, wrap_lines
 
 
 class SegmentTests(unittest.TestCase):
@@ -27,6 +27,34 @@ class SegmentTests(unittest.TestCase):
 
         self.assertEqual([cue["text"] for cue in cues], ["Hello world.", "Goodbye now."])
         self.assertLessEqual(cues[0]["end"], cues[1]["start"])
+
+    def test_resegment_replans_a_clause_tail_to_preserve_cue_fit(self):
+        segments = [
+            {
+                "start": 0.0,
+                "end": 1.0,
+                "text": "a, bbbb cccccc",
+                "words": [
+                    {"word": "a,", "start": 0.0, "end": 0.2},
+                    {"word": "bbbb", "start": 0.3, "end": 0.5},
+                    {"word": "cccccc", "start": 0.6, "end": 0.8},
+                ],
+            }
+        ]
+
+        cues = resegment(segments, Opts(max_cpl=10, max_lines=1))
+
+        self.assertEqual([cue["text"] for cue in cues], ["a,", "bbbb", "cccccc"])
+        self.assertTrue(all(len(cue["text"]) <= 10 for cue in cues))
+
+    def test_fit_cues_uses_the_same_clause_preferred_cue_fit(self):
+        cues = fit_cues(
+            [{"start": 0.0, "end": 3.0, "text": "a, bbbb cccccc"}],
+            Opts(max_cpl=10, max_lines=1),
+        )
+
+        self.assertEqual([cue["text"] for cue in cues], ["a,", "bbbb", "cccccc"])
+        self.assertTrue(all(len(cue["text"]) <= 10 for cue in cues))
 
     def test_resegment_splits_a_sentence_at_a_substantial_speech_gap(self):
         segments = [

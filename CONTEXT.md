@@ -16,6 +16,10 @@ _Avoid_: Segment, caption block
 The formation of Cues from Raw Segments and word timestamps while respecting text and timing rules.
 _Avoid_: Re-cueing pass, segmentation pipeline
 
+**Cue Fit**:
+The readability constraint that a Cue occupies no more than its allowed lines and characters, except for one unbreakable word.
+_Avoid_: Line wrapping, format pass
+
 **Speech Gap**:
 A silent interval between timestamped words. A substantial Speech Gap lasts at least one second and starts a new Cue during Cue Planning.
 _Avoid_: Pause, blank segment
